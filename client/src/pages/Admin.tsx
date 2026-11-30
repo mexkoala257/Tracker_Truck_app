@@ -220,7 +220,7 @@ export default function Admin() {
   const [refreshingFeeds, setRefreshingFeeds] = useState(false);
   const { toast } = useToast();
 
-  // Protect unsaved schedule edits from background WebSocket display_state_update broadcasts + auto-save
+  // Protect unsaved schedule edits from background WebSocket display_state_update broadcasts + Session Undo / Revert
   const sfScheduleDirtyRef = useRef(false);
   const sfScheduleEditAtRef = useRef(0);
   const truckScheduleDirtyRef = useRef(false);
@@ -229,52 +229,64 @@ export default function Admin() {
   const sfAutoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const truckAutoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const scheduleSfAutoSave = useCallback((nextSfSchedule: any) => {
+  const sfSavedBaselineRef = useRef<any>(null);
+  const truckSavedBaselineRef = useRef<any>(null);
+  const [hasUnsavedSfChanges, setHasUnsavedSfChanges] = useState(false);
+  const [hasUnsavedTruckChanges, setHasUnsavedTruckChanges] = useState(false);
+  const [sfUndoStack, setSfUndoStack] = useState<any[]>([]);
+  const [truckUndoStack, setTruckUndoStack] = useState<any[]>([]);
+
+  const recordSfUnsavedEdit = useCallback((previousSfState: any) => {
+    if (!sfSavedBaselineRef.current && previousSfState) {
+      sfSavedBaselineRef.current = structuredClone(previousSfState);
+    }
+    if (previousSfState) {
+      const snapshot = structuredClone(previousSfState);
+      setSfUndoStack((prevStack) => [...prevStack.slice(-49), snapshot]);
+    }
     sfScheduleDirtyRef.current = true;
-    const editStamp = Date.now();
-    sfScheduleEditAtRef.current = editStamp;
-    if (sfAutoSaveTimerRef.current) clearTimeout(sfAutoSaveTimerRef.current);
-    sfAutoSaveTimerRef.current = setTimeout(async () => {
-      try {
-        const res = await fetch("/api/display/schedules", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sfSchedule: nextSfSchedule }),
-        });
-        if (res.ok && sfScheduleEditAtRef.current === editStamp) {
-          sfScheduleDirtyRef.current = false;
-        }
-      } catch {}
-    }, 700);
+    sfScheduleEditAtRef.current = Date.now();
+    setHasUnsavedSfChanges(true);
   }, []);
 
-  const scheduleTruckAutoSave = useCallback((nextTruckSchedule: any) => {
+  const recordTruckUnsavedEdit = useCallback((previousTruckState: any) => {
+    if (!truckSavedBaselineRef.current && previousTruckState) {
+      truckSavedBaselineRef.current = structuredClone(previousTruckState);
+    }
+    if (previousTruckState) {
+      const snapshot = structuredClone(previousTruckState);
+      setTruckUndoStack((prevStack) => [...prevStack.slice(-49), snapshot]);
+    }
     truckScheduleDirtyRef.current = true;
-    const editStamp = Date.now();
-    truckScheduleEditAtRef.current = editStamp;
-    if (truckAutoSaveTimerRef.current) clearTimeout(truckAutoSaveTimerRef.current);
-    truckAutoSaveTimerRef.current = setTimeout(async () => {
-      try {
-        const res = await fetch("/api/display/schedules", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ truckSchedule: nextTruckSchedule }),
-        });
-        if (res.ok && truckScheduleEditAtRef.current === editStamp) {
-          truckScheduleDirtyRef.current = false;
-        }
-      } catch {}
-    }, 700);
+    truckScheduleEditAtRef.current = Date.now();
+    setHasUnsavedTruckChanges(true);
   }, []);
+
+  // Warn before closing browser tab if there are unsaved schedule changes in the session
+  useEffect(() => {
+    if (!hasUnsavedSfChanges && !hasUnsavedTruckChanges) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [hasUnsavedSfChanges, hasUnsavedTruckChanges]);
 
   const applyIncomingServerDisplayState = useCallback((incoming: any) => {
     if (!incoming) return;
+    if (!sfScheduleDirtyRef.current && incoming.sfSchedule) {
+      sfSavedBaselineRef.current = structuredClone(normalizeSfScheduleState(incoming.sfSchedule));
+    }
+    if (!truckScheduleDirtyRef.current && incoming.truckSchedule) {
+      truckSavedBaselineRef.current = structuredClone(
+        normalizeTruckScheduleState(incoming.truckSchedule),
+      );
+    }
     setDisplayState((prev: any) => {
       if (!prev) return incoming;
-      const keepLocalSf =
-        sfScheduleDirtyRef.current || Date.now() - sfScheduleEditAtRef.current < 15000;
-      const keepLocalTruck =
-        truckScheduleDirtyRef.current || Date.now() - truckScheduleEditAtRef.current < 15000;
+      const keepLocalSf = sfScheduleDirtyRef.current;
+      const keepLocalTruck = truckScheduleDirtyRef.current;
       const keepLocalRenewals = renewalsDirtyRef.current;
       return {
         ...incoming,
@@ -438,7 +450,20 @@ export default function Admin() {
       }
       if (locationsRes.ok) setCustomLocations(await locationsRes.json());
       if (mapHomeRes.ok) setMapHomeLocations(await mapHomeRes.json());
-      if (displayRes.ok) setDisplayState(await displayRes.json());
+      if (displayRes.ok) {
+        const initialDisplay = await displayRes.json();
+        if (!sfScheduleDirtyRef.current && initialDisplay?.sfSchedule) {
+          sfSavedBaselineRef.current = structuredClone(
+            normalizeSfScheduleState(initialDisplay.sfSchedule),
+          );
+        }
+        if (!truckScheduleDirtyRef.current && initialDisplay?.truckSchedule) {
+          truckSavedBaselineRef.current = structuredClone(
+            normalizeTruckScheduleState(initialDisplay.truckSchedule),
+          );
+        }
+        applyIncomingServerDisplayState(initialDisplay);
+      }
       if (demoRes.ok) {
         const dJson = await demoRes.json().catch(() => ({}));
         setLocalDemoSyncAvailable(Boolean(dJson?.localDemoSyncAvailable));
@@ -945,8 +970,22 @@ export default function Admin() {
       });
       if (!res.ok) throw new Error("Save failed");
       const data = await res.json();
-      if (partial.sfSchedule) sfScheduleDirtyRef.current = false;
-      if (partial.truckSchedule) truckScheduleDirtyRef.current = false;
+      if (partial.sfSchedule) {
+        sfScheduleDirtyRef.current = false;
+        setHasUnsavedSfChanges(false);
+        setSfUndoStack([]);
+        sfSavedBaselineRef.current = structuredClone(
+          normalizeSfScheduleState(data.state?.sfSchedule || partial.sfSchedule),
+        );
+      }
+      if (partial.truckSchedule) {
+        truckScheduleDirtyRef.current = false;
+        setHasUnsavedTruckChanges(false);
+        setTruckUndoStack([]);
+        truckSavedBaselineRef.current = structuredClone(
+          normalizeTruckScheduleState(data.state?.truckSchedule || partial.truckSchedule),
+        );
+      }
       if (partial.renewalReminders) renewalsDirtyRef.current = false;
       if (data.state) applyIncomingServerDisplayState(data.state);
       toast({ title: successTitle });
@@ -1012,20 +1051,57 @@ export default function Admin() {
             }))
           : currentNorm.driverRoster;
 
+        recordTruckUnsavedEdit(currentNorm);
         const nextTruckSchedule = normalizeTruckScheduleState({
           ...currentNorm,
           weeks: nextWeeks,
           driverRoster: nextRoster,
         });
-        scheduleTruckAutoSave(nextTruckSchedule);
         return {
           ...prev,
           truckSchedule: nextTruckSchedule,
         };
       });
     },
-    [selectedMondayIso, scheduleTruckAutoSave],
+    [selectedMondayIso, recordTruckUnsavedEdit],
   );
+
+  const handleUndoLastTruckChange = useCallback(() => {
+    setTruckUndoStack((prevStack) => {
+      if (prevStack.length === 0) return prevStack;
+      const lastSnapshot = prevStack[prevStack.length - 1];
+      const remaining = prevStack.slice(0, -1);
+      setDisplayState((prev: any) => ({
+        ...prev,
+        truckSchedule: structuredClone(lastSnapshot),
+      }));
+      if (remaining.length === 0) {
+        truckScheduleDirtyRef.current = false;
+        setHasUnsavedTruckChanges(false);
+      }
+      return remaining;
+    });
+    toast({ title: "Undid last truck schedule change" });
+  }, [toast]);
+
+  const handleRevertAllUnsavedTruckChanges = useCallback(() => {
+    if (!truckSavedBaselineRef.current) return;
+    if (
+      !window.confirm(
+        "Revert all unsaved Truck Route Schedule changes from this session back to the last saved version?",
+      )
+    ) {
+      return;
+    }
+    setDisplayState((prev: any) => ({
+      ...prev,
+      truckSchedule: structuredClone(truckSavedBaselineRef.current),
+    }));
+    setTruckUndoStack([]);
+    truckScheduleDirtyRef.current = false;
+    setHasUnsavedTruckChanges(false);
+    toast({ title: "Reverted all unsaved Truck Schedule changes from this session" });
+  }, [toast]);
 
   const handleAddSavedRoute = useCallback(
     (routeText: string, assignToDriver?: string) => {
@@ -1153,7 +1229,18 @@ export default function Admin() {
     setViewMonth0(dt.getMonth());
   };
 
+  const todayCentralIso = getCentralDateISO(new Date());
+  const hasSelectedTruckWeekStarted = todayCentralIso >= selectedMondayIso;
+
   const handleCopyPreviousWeekIntoSelected = () => {
+    if (getCentralDateISO(new Date()) >= selectedMondayIso) {
+      toast({
+        title: "Week has already started",
+        description: "Copy Prev Week is disabled once the week has started to prevent accidental overrides.",
+        variant: "destructive",
+      });
+      return;
+    }
     const prevIso = shiftMondayIso(selectedMondayIso, -1);
     const prevWeek = normalizedTruckSchedule.weeks[prevIso];
     if (!prevWeek || !prevWeek.rows?.length) {
@@ -1283,20 +1370,57 @@ export default function Admin() {
             }))
           : currentNorm.memberRoster;
 
+        recordSfUnsavedEdit(currentNorm);
         const nextSfSchedule = normalizeSfScheduleState({
           ...currentNorm,
           weeks: nextWeeks,
           memberRoster: nextRoster,
         });
-        scheduleSfAutoSave(nextSfSchedule);
         return {
           ...prev,
           sfSchedule: nextSfSchedule,
         };
       });
     },
-    [sfSelectedMondayIso, scheduleSfAutoSave],
+    [sfSelectedMondayIso, recordSfUnsavedEdit],
   );
+
+  const handleUndoLastSfChange = useCallback(() => {
+    setSfUndoStack((prevStack) => {
+      if (prevStack.length === 0) return prevStack;
+      const lastSnapshot = prevStack[prevStack.length - 1];
+      const remaining = prevStack.slice(0, -1);
+      setDisplayState((prev: any) => ({
+        ...prev,
+        sfSchedule: structuredClone(lastSnapshot),
+      }));
+      if (remaining.length === 0) {
+        sfScheduleDirtyRef.current = false;
+        setHasUnsavedSfChanges(false);
+      }
+      return remaining;
+    });
+    toast({ title: "Undid last employee schedule change" });
+  }, [toast]);
+
+  const handleRevertAllUnsavedSfChanges = useCallback(() => {
+    if (!sfSavedBaselineRef.current) return;
+    if (
+      !window.confirm(
+        "Revert all unsaved Sioux Falls Employee Schedule changes from this session back to the last saved version?",
+      )
+    ) {
+      return;
+    }
+    setDisplayState((prev: any) => ({
+      ...prev,
+      sfSchedule: structuredClone(sfSavedBaselineRef.current),
+    }));
+    setSfUndoStack([]);
+    sfScheduleDirtyRef.current = false;
+    setHasUnsavedSfChanges(false);
+    toast({ title: "Reverted all unsaved Employee Schedule changes from this session" });
+  }, [toast]);
 
   const handleAddSavedSfShift = useCallback(
     (shiftText: string, assignToMember?: string) => {
@@ -1432,7 +1556,25 @@ export default function Admin() {
     setSfViewMonth0(dt.getMonth());
   };
 
+  const hasSelectedSfWeekStarted = todayCentralIso >= sfSelectedMondayIso;
+
   const handleCopyPrevSfWeekIntoSelected = () => {
+    if (getCentralDateISO(new Date()) >= sfSelectedMondayIso) {
+      toast({
+        title: "Week has already started",
+        description: "Copy Prev Week is disabled once the week has started to prevent accidental overrides.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (
+      countSfAssignedCells(selectedSfWeek) > 0 &&
+      !window.confirm(
+        `Overwrite existing shifts in ${buildShortSfWeekRange(sfSelectedMondayIso)} with the previous week's schedule?`,
+      )
+    ) {
+      return;
+    }
     const prevIso = shiftMondayIso(sfSelectedMondayIso, -1);
     const prevWeek = normalizedSfSchedule.weeks[prevIso];
     if (!prevWeek || !prevWeek.rows?.length) {
@@ -4942,18 +5084,49 @@ X-API-Key: ${showWebhookKey && displayState?.settings?.webhookApiKey ? displaySt
                   <ListPlus className="w-4 h-4 text-sky-400" />
                   Driver Routes ({normalizedTruckSchedule.routeOptions.length})
                 </Button>
-                <Button
-                  size="sm"
-                  onClick={() =>
-                    saveSchedulesPayload(
-                      { truckSchedule: normalizedTruckSchedule },
-                      "Monthly truck schedule saved & synced to TVs!",
-                    )
-                  }
-                  disabled={savingSchedules}
-                >
-                  {savingSchedules ? "Saving..." : "Save Schedule Changes"}
-                </Button>
+                  {hasUnsavedTruckChanges && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                      Unsaved Changes ({truckUndoStack.length})
+                    </span>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleUndoLastTruckChange}
+                    disabled={truckUndoStack.length === 0}
+                    className="gap-1.5"
+                    title="Undo the last change made in this session"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Undo
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRevertAllUnsavedTruckChanges}
+                    disabled={!hasUnsavedTruckChanges}
+                    className={
+                      hasUnsavedTruckChanges
+                        ? "gap-1.5 border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                        : "gap-1.5"
+                    }
+                    title="Revert all unsaved changes from this session back to the last saved schedule"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Revert Unsaved
+                  </Button>
+                  <Button
+                    onClick={() =>
+                      saveSchedulesPayload(
+                        { truckSchedule: normalizedTruckSchedule },
+                        "Monthly truck schedule saved & synced to TVs!",
+                      )
+                    }
+                    disabled={savingSchedules}
+                  >
+                    {savingSchedules ? "Saving..." : "Save Schedule Changes"}
+                  </Button>
               </div>
             </div>
 
@@ -5159,16 +5332,52 @@ X-API-Key: ${showWebhookKey && displayState?.settings?.webhookApiKey ? displaySt
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {hasSelectedTruckWeekStarted ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      className="h-8 text-xs gap-1.5 opacity-50 cursor-not-allowed"
+                      title="Safety Lock: Copy Prev Week is disabled once the week has started"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Copy Prev Week (Week Started)
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleCopyPreviousWeekIntoSelected}
+                      className="h-8 text-xs gap-1.5"
+                      title="Copy drivers and Mon–Fri routes from the immediately preceding week"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy Prev Week
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleCopyPreviousWeekIntoSelected}
+                    onClick={handleUndoLastTruckChange}
+                    disabled={truckUndoStack.length === 0}
                     className="h-8 text-xs gap-1.5"
-                    title="Copy drivers and Mon–Fri routes from the immediately preceding week"
+                    title="Undo last change"
                   >
-                    <Copy className="w-3.5 h-3.5" />
-                    Copy Prev Week
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Undo
                   </Button>
+                  {hasUnsavedTruckChanges && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRevertAllUnsavedTruckChanges}
+                      className="h-8 text-xs gap-1.5 border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                      title="Revert all unsaved changes from this session"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Revert Unsaved
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -5514,6 +5723,38 @@ X-API-Key: ${showWebhookKey && displayState?.settings?.webhookApiKey ? displaySt
                     <ListPlus className="w-4 h-4 text-emerald-400" />
                     Member Shifts
                   </Button>
+                  {hasUnsavedSfChanges && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/40 text-amber-300 text-xs font-bold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
+                      Unsaved Changes ({sfUndoStack.length})
+                    </span>
+                  )}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleUndoLastSfChange}
+                    disabled={sfUndoStack.length === 0}
+                    className="gap-1.5"
+                    title="Undo the last change made in this session"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Undo
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={handleRevertAllUnsavedSfChanges}
+                    disabled={!hasUnsavedSfChanges}
+                    className={
+                      hasUnsavedSfChanges
+                        ? "gap-1.5 border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                        : "gap-1.5"
+                    }
+                    title="Revert all unsaved changes from this session back to the last saved schedule"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Revert Unsaved
+                  </Button>
                   <Button
                     onClick={() => {
                       const warnCount = sfWeekCoverage.warnings.length;
@@ -5749,16 +5990,52 @@ X-API-Key: ${showWebhookKey && displayState?.settings?.webhookApiKey ? displaySt
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
+                  {hasSelectedSfWeekStarted ? (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled
+                      className="h-8 text-xs gap-1.5 opacity-50 cursor-not-allowed"
+                      title="Safety Lock: Copy Prev Week is disabled once the week has started"
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      Copy Prev Week (Week Started)
+                    </Button>
+                  ) : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleCopyPrevSfWeekIntoSelected}
+                      className="h-8 text-xs gap-1.5"
+                      title="Copy team members and Mon–Sat shifts from the immediately preceding week"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      Copy Prev Week
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
                     size="sm"
-                    onClick={handleCopyPrevSfWeekIntoSelected}
+                    onClick={handleUndoLastSfChange}
+                    disabled={sfUndoStack.length === 0}
                     className="h-8 text-xs gap-1.5"
-                    title="Copy team members and Mon–Sat shifts from the immediately preceding week"
+                    title="Undo the last change made in this session"
                   >
-                    <Copy className="w-3.5 h-3.5" />
-                    Copy Prev Week
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Undo
                   </Button>
+                  {hasUnsavedSfChanges && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={handleRevertAllUnsavedSfChanges}
+                      className="h-8 text-xs gap-1.5 border-rose-500/50 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25"
+                      title="Revert all unsaved changes from this session back to the last saved schedule"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Revert Unsaved
+                    </Button>
+                  )}
                   <Button
                     variant="ghost"
                     size="sm"
@@ -6200,6 +6477,7 @@ X-API-Key: ${showWebhookKey && displayState?.settings?.webhookApiKey ? displaySt
                                   rows[rIdx] = { ...rows[rIdx], name: newName };
                                   setDisplayState((prev: any) => {
                                     const currentNorm = normalizeSfScheduleState(prev?.sfSchedule);
+                                    recordSfUnsavedEdit(currentNorm);
                                     const nextMemberShifts = { ...currentNorm.memberShifts };
                                     if (
                                       oldName &&
