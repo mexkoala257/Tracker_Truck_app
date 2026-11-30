@@ -36,6 +36,11 @@ import {
   resolveEffectiveDisplayTheme,
   isBuiltInScreenId,
   createDefaultBuiltInScreenDefinition,
+  generateCountdownPrepTips,
+  COUNTDOWN_STAGE_LABELS,
+  type CountdownPrepTip,
+  type CountdownPrepStage,
+  type CountdownPrepTone,
   type CustomScreenDefinition,
   type ScreenWidgetInstance,
   type ScreenWidgetType,
@@ -2267,92 +2272,387 @@ export default function ScreenDesignerStudio({
                           </div>
                         )}
 
-                        {selectedWidget.type === "big_countdown" && (
-                          <div className="space-y-2.5 pt-1">
-                            <div className="space-y-1">
-                              <Label className="text-xs">Event Headline</Label>
-                              <Input
-                                value={selectedWidget.config.title ?? ""}
-                                onChange={(e) =>
-                                  updateSelectedWidget((w) => ({
-                                    ...w,
-                                    config: { ...w.config, title: e.target.value },
-                                  }))
-                                }
-                                placeholder="e.g., COMPANY CHRISTMAS PARTY"
-                                className="h-8 text-xs"
-                              />
-                            </div>
-                            <div className="grid grid-cols-2 gap-2">
+                        {selectedWidget.type === "big_countdown" && (() => {
+                          const showPrepTips = selectedWidget.config.showPrepTips !== false;
+                          const currentTone: CountdownPrepTone =
+                            selectedWidget.config.prepTone || "fun";
+                          const currentDesc: string =
+                            selectedWidget.config.eventDescription ??
+                            "Annual company Christmas party this Friday night! Require tons of hydration in the days leading up to it, dinner, drinks, raffle prizes, and festive attire.";
+                          const storedTips: CountdownPrepTip[] = Array.isArray(
+                            selectedWidget.config.prepTips,
+                          )
+                            ? selectedWidget.config.prepTips
+                            : generateCountdownPrepTips({
+                                title: selectedWidget.config.title || "COMPANY CHRISTMAS PARTY",
+                                description: currentDesc,
+                                subtitle: selectedWidget.config.subtitle,
+                                tone: currentTone,
+                              });
+
+                          const handleGenerateTips = (newSeed?: number) => {
+                            const seedVal =
+                              typeof newSeed === "number"
+                                ? newSeed
+                                : Number(selectedWidget.config.prepSeed || 0) + 1;
+                            const nextTips = generateCountdownPrepTips({
+                              title: selectedWidget.config.title || "COMPANY CHRISTMAS PARTY",
+                              description: currentDesc,
+                              subtitle: selectedWidget.config.subtitle,
+                              tone: currentTone,
+                              seed: seedVal,
+                            });
+                            updateSelectedWidget((w) => ({
+                              ...w,
+                              config: {
+                                ...w.config,
+                                showPrepTips: true,
+                                eventDescription: currentDesc,
+                                prepTone: currentTone,
+                                prepSeed: seedVal,
+                                prepTips: nextTips,
+                              },
+                            }));
+                            toast({
+                              title: `Generated ${nextTips.length} stage-aware Crew Prep Tips!`,
+                              description:
+                                "Tips automatically adapt as the countdown gets closer (4+ days, 2–3 days, 1 day out, and Event Day).",
+                            });
+                          };
+
+                          return (
+                            <div className="space-y-3 pt-1">
                               <div className="space-y-1">
-                                <Label className="text-xs">Target Date</Label>
+                                <Label className="text-xs">Event Headline</Label>
                                 <Input
-                                  type="date"
-                                  value={selectedWidget.config.targetDateISO || ""}
+                                  value={selectedWidget.config.title ?? ""}
                                   onChange={(e) =>
                                     updateSelectedWidget((w) => ({
                                       ...w,
-                                      config: { ...w.config, targetDateISO: e.target.value },
+                                      config: { ...w.config, title: e.target.value },
                                     }))
                                   }
+                                  placeholder="e.g., COMPANY CHRISTMAS PARTY"
                                   className="h-8 text-xs"
                                 />
                               </div>
-                              <div className="space-y-1">
-                                <Label className="text-xs">Target Time</Label>
-                                <Input
-                                  type="time"
-                                  value={selectedWidget.config.targetTime || "08:00"}
-                                  onChange={(e) =>
-                                    updateSelectedWidget((w) => ({
-                                      ...w,
-                                      config: { ...w.config, targetTime: e.target.value },
-                                    }))
-                                  }
-                                  className="h-8 text-xs"
-                                />
-                              </div>
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-xs">Callout / Action Note</Label>
-                              <Input
-                                value={selectedWidget.config.subtitle ?? ""}
-                                onChange={(e) =>
-                                  updateSelectedWidget((w) => ({
-                                    ...w,
-                                    config: { ...w.config, subtitle: e.target.value },
-                                  }))
-                                }
-                                placeholder="e.g., RSVP to Jackie before Nov 25th"
-                                className="h-8 text-xs"
-                              />
-                            </div>
-                            <div className="space-y-1">
-                              <Label className="text-xs">Accent Color</Label>
-                              <div className="flex items-center gap-1.5">
-                                {ACCENT_PRESETS.map((c) => (
-                                  <button
-                                    key={c.hex}
-                                    type="button"
-                                    title={c.label}
-                                    onClick={() =>
+                              <div className="grid grid-cols-2 gap-2">
+                                <div className="space-y-1">
+                                  <Label className="text-xs">Target Date</Label>
+                                  <Input
+                                    type="date"
+                                    value={selectedWidget.config.targetDateISO || ""}
+                                    onChange={(e) =>
                                       updateSelectedWidget((w) => ({
                                         ...w,
-                                        config: { ...w.config, accentColor: c.hex },
+                                        config: { ...w.config, targetDateISO: e.target.value },
                                       }))
                                     }
-                                    className={`w-6 h-6 rounded-full border-2 ${
-                                      selectedWidget.config.accentColor === c.hex
-                                        ? "border-white scale-110"
-                                        : "border-transparent opacity-80"
-                                    }`}
-                                    style={{ backgroundColor: c.hex }}
+                                    className="h-8 text-xs"
                                   />
-                                ))}
+                                </div>
+                                <div className="space-y-1">
+                                  <Label className="text-xs">Target Time</Label>
+                                  <Input
+                                    type="time"
+                                    value={selectedWidget.config.targetTime || "18:00"}
+                                    onChange={(e) =>
+                                      updateSelectedWidget((w) => ({
+                                        ...w,
+                                        config: { ...w.config, targetTime: e.target.value },
+                                      }))
+                                    }
+                                    className="h-8 text-xs"
+                                  />
+                                </div>
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Callout / Action Note</Label>
+                                <Input
+                                  value={selectedWidget.config.subtitle ?? ""}
+                                  onChange={(e) =>
+                                    updateSelectedWidget((w) => ({
+                                      ...w,
+                                      config: { ...w.config, subtitle: e.target.value },
+                                    }))
+                                  }
+                                  placeholder="e.g., RSVP to Jackie before Nov 25th"
+                                  className="h-8 text-xs"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">Accent Color</Label>
+                                <div className="flex items-center gap-1.5">
+                                  {ACCENT_PRESETS.map((c) => (
+                                    <button
+                                      key={c.hex}
+                                      type="button"
+                                      title={c.label}
+                                      onClick={() =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          config: { ...w.config, accentColor: c.hex },
+                                        }))
+                                      }
+                                      className={`w-6 h-6 rounded-full border-2 ${
+                                        selectedWidget.config.accentColor === c.hex
+                                          ? "border-white scale-110"
+                                          : "border-transparent opacity-80"
+                                      }`}
+                                      style={{ backgroundColor: c.hex }}
+                                    />
+                                  ))}
+                                </div>
+                              </div>
+
+                              {/* SMART CREW PREP TIPS & GUIDELINES GENERATOR */}
+                              <div className="rounded-lg border border-amber-500/35 bg-amber-500/[0.06] p-2.5 space-y-2.5">
+                                <div className="flex items-center justify-between gap-2">
+                                  <label className="flex items-center gap-2 text-xs font-bold text-amber-300 cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={showPrepTips}
+                                      onChange={(e) =>
+                                        updateSelectedWidget((w) => ({
+                                          ...w,
+                                          config: {
+                                            ...w.config,
+                                            showPrepTips: e.target.checked,
+                                          },
+                                        }))
+                                      }
+                                    />
+                                    <span>💡 Rotating Crew Prep Tips &amp; Guidelines</span>
+                                  </label>
+                                  <span className="text-[10px] font-mono text-amber-200/80">
+                                    Stage-Aware
+                                  </span>
+                                </div>
+
+                                {showPrepTips && (
+                                  <>
+                                    <div className="space-y-1">
+                                      <Label className="text-[11px] text-muted-foreground">
+                                        Event Description (describe what the crew needs to prep for)
+                                      </Label>
+                                      <Textarea
+                                        rows={3}
+                                        value={currentDesc}
+                                        onChange={(e) =>
+                                          updateSelectedWidget((w) => ({
+                                            ...w,
+                                            config: {
+                                              ...w.config,
+                                              eventDescription: e.target.value,
+                                            },
+                                          }))
+                                        }
+                                        placeholder="e.g., Company Christmas party this Friday! Tons of hydration needed in the days leading up to it, dinner, drinks, raffle prizes, ugly sweaters..."
+                                        className="text-xs"
+                                      />
+                                    </div>
+
+                                    <div className="grid grid-cols-2 gap-2">
+                                      <div className="space-y-1">
+                                        <Label className="text-[11px]">Tip Vibe / Tone</Label>
+                                        <Select
+                                          value={currentTone}
+                                          onValueChange={(val: CountdownPrepTone) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              config: { ...w.config, prepTone: val },
+                                            }))
+                                          }
+                                        >
+                                          <SelectTrigger className="h-7 text-xs">
+                                            <SelectValue />
+                                          </SelectTrigger>
+                                          <SelectContent>
+                                            <SelectItem value="fun">
+                                              Fun &amp; Crew Humor (Hydration / Banter)
+                                            </SelectItem>
+                                            <SelectItem value="festive">
+                                              Festive &amp; High-Energy Hype
+                                            </SelectItem>
+                                            <SelectItem value="practical">
+                                              Practical &amp; Helpful Guidelines
+                                            </SelectItem>
+                                          </SelectContent>
+                                        </Select>
+                                      </div>
+
+                                      <div className="space-y-1">
+                                        <Label className="text-[11px]">Seconds / Tip</Label>
+                                        <Input
+                                          type="number"
+                                          min={4}
+                                          max={30}
+                                          value={selectedWidget.config.tipIntervalSec ?? 8}
+                                          onChange={(e) =>
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              config: {
+                                                ...w.config,
+                                                tipIntervalSec: Math.max(
+                                                  4,
+                                                  Math.min(30, Number(e.target.value) || 8),
+                                                ),
+                                              },
+                                            }))
+                                          }
+                                          className="h-7 text-xs font-mono"
+                                        />
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-1.5">
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        onClick={() => handleGenerateTips()}
+                                        className="flex-1 bg-amber-500 hover:bg-amber-400 text-black font-bold gap-1"
+                                      >
+                                        <Sparkles className="w-3.5 h-3.5" />
+                                        Generate Crew Prep Tips
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="xs"
+                                        variant="outline"
+                                        onClick={() =>
+                                          handleGenerateTips(
+                                            Number(selectedWidget.config.prepSeed || 0) + 1,
+                                          )
+                                        }
+                                        title="Shuffle & regenerate fresh tips from your description"
+                                      >
+                                        <RefreshCw className="w-3 h-3" />
+                                      </Button>
+                                    </div>
+
+                                    {/* Editable Tips List */}
+                                    <div className="space-y-1.5 pt-1 border-t border-border/60">
+                                      <div className="flex items-center justify-between">
+                                        <span className="text-[11px] font-bold text-foreground">
+                                          Active Prep Tips ({storedTips.length})
+                                        </span>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const nextTips: CountdownPrepTip[] = [
+                                              ...storedTips,
+                                              {
+                                                id: `custom-${Date.now()}`,
+                                                stage: "any",
+                                                categoryBadge: "💧 HYDRATION TIP",
+                                                text: "Drink extra water on your route today — Friday night is coming fast!",
+                                              },
+                                            ];
+                                            updateSelectedWidget((w) => ({
+                                              ...w,
+                                              config: { ...w.config, prepTips: nextTips },
+                                            }));
+                                          }}
+                                          className="text-[11px] font-bold text-amber-300 hover:underline inline-flex items-center gap-0.5"
+                                        >
+                                          <Plus className="w-3 h-3" />
+                                          Add Custom Tip
+                                        </button>
+                                      </div>
+
+                                      <div className="max-h-52 overflow-y-auto space-y-1.5 pr-1">
+                                        {storedTips.map((tip, idx) => (
+                                          <div
+                                            key={tip.id || idx}
+                                            className="rounded border border-border/80 bg-background/80 p-1.5 space-y-1"
+                                          >
+                                            <div className="flex items-center gap-1">
+                                              <select
+                                                value={tip.stage}
+                                                onChange={(e) => {
+                                                  const nextTips = [...storedTips];
+                                                  nextTips[idx] = {
+                                                    ...nextTips[idx],
+                                                    stage: e.target.value as CountdownPrepStage,
+                                                  };
+                                                  updateSelectedWidget((w) => ({
+                                                    ...w,
+                                                    config: { ...w.config, prepTips: nextTips },
+                                                  }));
+                                                }}
+                                                className="h-6 rounded border border-border bg-secondary px-1 text-[10px] font-bold text-foreground"
+                                                title="When this tip is prioritized during the countdown"
+                                              >
+                                                {(
+                                                  Object.entries(COUNTDOWN_STAGE_LABELS) as Array<
+                                                    [CountdownPrepStage, string]
+                                                  >
+                                                ).map(([stKey, stLbl]) => (
+                                                  <option key={stKey} value={stKey}>
+                                                    {stLbl}
+                                                  </option>
+                                                ))}
+                                              </select>
+                                              <input
+                                                type="text"
+                                                value={tip.categoryBadge}
+                                                onChange={(e) => {
+                                                  const nextTips = [...storedTips];
+                                                  nextTips[idx] = {
+                                                    ...nextTips[idx],
+                                                    categoryBadge: e.target.value,
+                                                  };
+                                                  updateSelectedWidget((w) => ({
+                                                    ...w,
+                                                    config: { ...w.config, prepTips: nextTips },
+                                                  }));
+                                                }}
+                                                className="flex-1 h-6 rounded border border-border bg-background px-1.5 text-[10px] font-mono font-bold text-amber-300 min-w-0"
+                                                placeholder="💧 HYDRATION"
+                                              />
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  const nextTips = storedTips.filter(
+                                                    (_, i) => i !== idx,
+                                                  );
+                                                  updateSelectedWidget((w) => ({
+                                                    ...w,
+                                                    config: { ...w.config, prepTips: nextTips },
+                                                  }));
+                                                }}
+                                                className="text-muted-foreground hover:text-destructive px-1"
+                                                title="Remove tip"
+                                              >
+                                                <Trash2 className="w-3 h-3" />
+                                              </button>
+                                            </div>
+                                            <textarea
+                                              rows={2}
+                                              value={tip.text}
+                                              onChange={(e) => {
+                                                const nextTips = [...storedTips];
+                                                nextTips[idx] = {
+                                                  ...nextTips[idx],
+                                                  text: e.target.value,
+                                                };
+                                                updateSelectedWidget((w) => ({
+                                                  ...w,
+                                                  config: { ...w.config, prepTips: nextTips },
+                                                }));
+                                              }}
+                                              className="w-full rounded border border-border/60 bg-background px-1.5 py-1 text-[11px] text-foreground leading-snug resize-none"
+                                            />
+                                          </div>
+                                        ))}
+                                      </div>
+                                    </div>
+                                  </>
+                                )}
                               </div>
                             </div>
-                          </div>
-                        )}
+                          );
+                        })()}
 
                         {selectedWidget.type === "media_qr" && (
                           <div className="space-y-2.5 pt-1">

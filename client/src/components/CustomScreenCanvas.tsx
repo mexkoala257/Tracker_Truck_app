@@ -33,6 +33,9 @@ import {
   getCatalogEntry,
   resolveEffectiveDisplayTheme,
   adaptScheduleColorForTheme,
+  resolveActiveCountdownPrepTips,
+  type CountdownPrepTip,
+  type CountdownPrepTone,
 } from "@shared/customScreens";
 import { resolveMapViewSpec } from "@shared/mapRegions";
 import {
@@ -1708,11 +1711,33 @@ export default function CustomScreenCanvas({
         const mins = Math.floor((clampedMs % 3_600_000) / 60_000);
         const secs = Math.floor((clampedMs % 60_000) / 1000);
 
+        const showPrepTips = cfg.showPrepTips !== false;
+        const tipIntervalSec = Math.max(4, Number(cfg.tipIntervalSec || 8));
+        const prepResolution = showPrepTips
+          ? resolveActiveCountdownPrepTips(
+              Array.isArray(cfg.prepTips) ? (cfg.prepTips as CountdownPrepTip[]) : undefined,
+              {
+                title: title || cfg.title || "COMPANY CHRISTMAS PARTY",
+                description: cfg.eventDescription,
+                subtitle: cfg.subtitle,
+                tone: (cfg.prepTone as CountdownPrepTone) || "fun",
+              },
+              days,
+              isTodayOrNow,
+            )
+          : null;
+        const activeTips = prepResolution?.activeTips || [];
+        const activeTipIdx =
+          activeTips.length > 0
+            ? Math.floor(now.getTime() / (tipIntervalSec * 1000)) % activeTips.length
+            : 0;
+        const currentTip = activeTips[activeTipIdx] || null;
+
         return (
           <div className="h-full w-full flex flex-col min-h-0 overflow-hidden">
             <div
               className="shrink-0 bg-secondary border-b border-border flex items-center justify-between gap-2"
-              style={{ padding: `calc(8 * var(--u)) calc(13 * var(--u))` }}
+              style={{ padding: `calc(7 * var(--u)) calc(12 * var(--u))` }}
             >
               <span
                 className="font-display font-bold uppercase tracking-wider flex items-center gap-2 truncate"
@@ -1721,30 +1746,54 @@ export default function CustomScreenCanvas({
                 <Clock style={{ width: `calc(15 * var(--u))`, height: `calc(15 * var(--u))` }} />
                 {title || cfg.title || "UPCOMING EVENT"}
               </span>
-              {!isNaN(target.getTime()) && (
-                <span
-                  className="font-mono font-bold text-foreground bg-background border border-border rounded-sm shrink-0 uppercase"
-                  style={{ fontSize: `calc(10 * var(--u))`, padding: `calc(2 * var(--u)) calc(8 * var(--u))` }}
-                >
-                  {target.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
-                </span>
-              )}
+              <div className="flex items-center gap-1.5 shrink-0">
+                {prepResolution && (
+                  <span
+                    className="font-mono font-extrabold rounded-sm border uppercase tracking-wider"
+                    style={{
+                      color: accent,
+                      borderColor: accent,
+                      backgroundColor: `${accent}18`,
+                      fontSize: `calc(9 * var(--u))`,
+                      padding: `calc(2 * var(--u)) calc(6 * var(--u))`,
+                    }}
+                  >
+                    {prepResolution.stageLabel}
+                  </span>
+                )}
+                {!isNaN(target.getTime()) && (
+                  <span
+                    className="font-mono font-bold text-foreground bg-background border border-border rounded-sm shrink-0 uppercase"
+                    style={{ fontSize: `calc(9.5 * var(--u))`, padding: `calc(2 * var(--u)) calc(7 * var(--u))` }}
+                  >
+                    {target.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div
-              className="flex-1 min-h-0 flex flex-col justify-between"
-              style={{ padding: `calc(12 * var(--u)) calc(15 * var(--u))` }}
+              className="flex-1 min-h-0 flex flex-col justify-between overflow-hidden"
+              style={{
+                padding: showPrepTips
+                  ? `calc(8 * var(--u)) calc(12 * var(--u))`
+                  : `calc(12 * var(--u)) calc(15 * var(--u))`,
+                gap: `calc(7 * var(--u))`,
+              }}
             >
               {isTodayOrNow ? (
                 <div
                   className="font-display font-extrabold uppercase text-foreground my-auto flex items-center gap-2.5 tracking-wide"
-                  style={{ fontSize: `calc(34 * var(--u))` }}
+                  style={{ fontSize: `calc(${showPrepTips ? 24 : 34} * var(--u))` }}
                 >
-                  <Flame style={{ color: accent, width: `calc(32 * var(--u))`, height: `calc(32 * var(--u))` }} />
-                  SCHEDULED TODAY
+                  <Flame style={{ color: accent, width: `calc(26 * var(--u))`, height: `calc(26 * var(--u))` }} />
+                  HAPPENING TODAY!
                 </div>
               ) : (
-                <div className="grid grid-cols-4 my-auto" style={{ gap: `calc(7 * var(--u))` }}>
+                <div
+                  className={`grid grid-cols-4 ${showPrepTips ? "shrink-0" : "my-auto"}`}
+                  style={{ gap: `calc(6 * var(--u))` }}
+                >
                   {[
                     { val: String(days), lbl: "DAYS" },
                     { val: String(hrs).padStart(2, "0"), lbl: "HRS" },
@@ -1754,17 +1803,21 @@ export default function CustomScreenCanvas({
                     <div
                       key={unit.lbl}
                       className="rounded-sm border border-border bg-secondary/55 flex flex-col items-center justify-center"
-                      style={{ padding: `calc(8 * var(--u)) calc(4 * var(--u))` }}
+                      style={{
+                        padding: showPrepTips
+                          ? `calc(5 * var(--u)) calc(4 * var(--u))`
+                          : `calc(8 * var(--u)) calc(4 * var(--u))`,
+                      }}
                     >
                       <span
                         className="font-mono font-bold tabular-nums text-foreground leading-none"
-                        style={{ fontSize: `calc(31 * var(--u))` }}
+                        style={{ fontSize: `calc(${showPrepTips ? 24 : 31} * var(--u))` }}
                       >
                         {unit.val}
                       </span>
                       <span
-                        className="font-mono font-bold uppercase tracking-widest mt-1"
-                        style={{ color: accent, fontSize: `calc(9 * var(--u))` }}
+                        className="font-mono font-bold uppercase tracking-widest mt-0.5"
+                        style={{ color: accent, fontSize: `calc(8.5 * var(--u))` }}
                       >
                         {unit.lbl}
                       </span>
@@ -1773,7 +1826,67 @@ export default function CustomScreenCanvas({
                 </div>
               )}
 
-              {cfg.subtitle && (
+              {showPrepTips && currentTip && (
+                <div
+                  className="flex-1 min-h-0 rounded-sm border flex flex-col justify-between overflow-hidden"
+                  style={{
+                    borderColor: `${accent}66`,
+                    backgroundColor: isLightTheme ? `${accent}14` : `${accent}18`,
+                    padding: `calc(7 * var(--u)) calc(10 * var(--u))`,
+                  }}
+                >
+                  <div className="flex items-center justify-between gap-2 shrink-0">
+                    <span
+                      className="font-mono font-extrabold uppercase tracking-wider truncate"
+                      style={{ color: accent, fontSize: `calc(10 * var(--u))` }}
+                    >
+                      {currentTip.categoryBadge || "💡 CREW PREP GUIDELINE"}
+                    </span>
+                    {activeTips.length > 1 && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          className="font-mono text-muted-foreground font-bold"
+                          style={{ fontSize: `calc(8.5 * var(--u))` }}
+                        >
+                          TIP {activeTipIdx + 1}/{activeTips.length}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          {activeTips.slice(0, 8).map((t, dotIdx) => (
+                            <span
+                              key={t.id || dotIdx}
+                              className="rounded-full transition-all"
+                              style={{
+                                width: dotIdx === activeTipIdx ? `calc(9 * var(--u))` : `calc(4.5 * var(--u))`,
+                                height: `calc(4.5 * var(--u))`,
+                                backgroundColor: dotIdx === activeTipIdx ? accent : "currentColor",
+                                opacity: dotIdx === activeTipIdx ? 1 : 0.3,
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <p
+                    className="font-semibold text-foreground leading-snug my-auto line-clamp-3"
+                    style={{ fontSize: `calc(12.5 * var(--u))` }}
+                  >
+                    {currentTip.text}
+                  </p>
+
+                  {cfg.subtitle && (
+                    <div
+                      className="text-muted-foreground font-mono font-medium truncate shrink-0 pt-0.5 border-t border-border/50"
+                      style={{ fontSize: `calc(9.5 * var(--u))` }}
+                    >
+                      {cfg.subtitle}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {!showPrepTips && cfg.subtitle && (
                 <div
                   className="text-muted-foreground font-medium truncate"
                   style={{ fontSize: `calc(12 * var(--u))` }}

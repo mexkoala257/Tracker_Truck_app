@@ -567,9 +567,9 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
   },
   {
     type: "big_countdown",
-    label: "Big Event Countdown Clock",
+    label: "Event Countdown & Crew Prep Tips",
     category: "Team & Communications",
-    description: "Large standalone countdown timer (days, hours, minutes) for company parties, audits, or holidays.",
+    description: "Live countdown timer (days, hours, minutes, seconds) with smart rotating crew prep tips & guidelines that adapt as the event gets closer.",
     defaultW: 6,
     defaultH: 3,
     defaultConfig: {
@@ -578,6 +578,11 @@ export const WIDGET_CATALOG: WidgetCatalogEntry[] = [
       targetTime: "18:00",
       subtitle: "Book rooms before Nov 25th • 605-692-2882",
       accentColor: "#f59e0b",
+      showPrepTips: true,
+      eventDescription:
+        "Annual company Christmas party this Friday night! Require tons of hydration in the days leading up to it, big dinner, drinks, raffle prizes, and festive attire.",
+      prepTone: "fun",
+      tipIntervalSec: 8,
     },
   },
   {
@@ -1098,4 +1103,306 @@ export function resolveEffectivePlaylist(
       return null;
     })
     .filter((s): s is ResolvedScreenSlide => s !== null);
+}
+
+
+// ============================================================================
+// SMART EVENT COUNTDOWN CREW PREP TIPS & GUIDELINES GENERATOR
+// ============================================================================
+
+export type CountdownPrepStage = "early" | "midweek" | "tomorrow" | "today" | "any";
+export type CountdownPrepTone = "fun" | "festive" | "practical";
+
+export interface CountdownPrepTip {
+  id: string;
+  stage: CountdownPrepStage;
+  categoryBadge: string;
+  text: string;
+}
+
+export const COUNTDOWN_STAGE_LABELS: Record<CountdownPrepStage, string> = {
+  early: "4+ Days Out (Early Prep)",
+  midweek: "2–3 Days Out (Mid-Week Ramp)",
+  tomorrow: "1 Day Out (T-Minus 24h)",
+  today: "Event Day (Happening Today)",
+  any: "All Week (Any Day)",
+};
+
+export function generateCountdownPrepTips(opts: {
+  title?: string;
+  description?: string;
+  subtitle?: string;
+  tone?: CountdownPrepTone;
+  seed?: number;
+}): CountdownPrepTip[] {
+  const title = (opts.title || "Upcoming Event").trim();
+  const desc = (opts.description || "").trim();
+  const sub = (opts.subtitle || "").trim();
+  const tone: CountdownPrepTone = opts.tone || "fun";
+  const seed = typeof opts.seed === "number" ? opts.seed : 0;
+
+  const combined = `${title} ${desc} ${sub}`.toLowerCase();
+
+  const isChristmasOrHoliday =
+    /christmas|xmas|holiday|santa|festive|ugly sweater|new year/.test(combined);
+  const isPartyOrSocial =
+    isChristmasOrHoliday ||
+    /party|banquet|celebration|celebrate|mixer|social|gathering|night out|happy hour/.test(combined);
+  const isHydrationOrDrinks =
+    isPartyOrSocial ||
+    /hydrat|water|drink|beer|bar|cocktail|beverage|electrolyte|thirst|hangover|pace/.test(combined);
+  const isFoodOrDinner =
+    isPartyOrSocial ||
+    /dinner|food|bbq|steak|prime rib|buffet|lunch|pizza|cater|eat|meal|feast|appetizer/.test(combined);
+  const isRaffleOrPrizes =
+    isChristmasOrHoliday || /raffle|prize|gift|giveaway|bonus|ticket|drawing|winner/.test(combined);
+  const isHotelOrRide =
+    isPartyOrSocial || /hotel|room|uber|lyft|ride|dd|designated|cab|shuttle|stay|book/.test(combined);
+  const isAttireOrSweater =
+    isChristmasOrHoliday || /sweater|dress|shirt|attire|wear|outfit|costume|boots|suit/.test(combined);
+  const isAuditOrOps =
+    /audit|inventory|inspection|dot|safety|compliance|walkthrough|review|count/.test(combined);
+
+  const pool: CountdownPrepTip[] = [];
+  let seq = 1;
+  const addTip = (stage: CountdownPrepStage, categoryBadge: string, text: string) => {
+    pool.push({
+      id: `tip-${seq++}-${Math.abs(seed % 997)}`,
+      stage,
+      categoryBadge,
+      text,
+    });
+  };
+
+  // 1. Custom detail extraction from the manager's written description
+  if (desc) {
+    const clauses = desc
+      .split(/[.;!\n]+/)
+      .map((s) => s.trim())
+      .filter((s) => s.length >= 12 && s.length <= 140);
+
+    for (const clause of clauses) {
+      const lc = clause.toLowerCase();
+      if (/hydrat|water|electrolyte/.test(lc)) {
+        addTip(
+          "early",
+          "💧 HYDRATION PROTOCOL",
+          tone === "practical"
+            ? `Start hydrating early this week: ${clause}. Keep extra water in the cab and breakroom.`
+            : `Mandatory Crew Hydration Protocol: ${clause} — start doubling your water intake on routes now so Friday night doesn't catch you cramping!`,
+        );
+      } else if (/sweater|outfit|wear|dress|attire/.test(lc)) {
+        addTip(
+          "midweek",
+          "🧥 WARDROBE CHECK",
+          `Wardrobe Advisory: ${clause}. Track it down before Thursday night so you aren't raiding the back of the closet at 5 PM Friday!`,
+        );
+      } else if (/raffle|prize|gift|drawing/.test(lc)) {
+        addTip(
+          "midweek",
+          "🎟️ RAFFLE PREP",
+          `Raffle Readiness: ${clause}. Start stretching your ticket-holding arm and practicing your humble victory walk.`,
+        );
+      } else if (/hotel|room|uber|ride|shuttle/.test(lc)) {
+        addTip(
+          "tomorrow",
+          "🚕 SAFE RIDE & ROOMS",
+          `Travel & Lodging Reminder: ${clause}. Double-check your reservation and ride plan before Friday rollout!`,
+        );
+      }
+    }
+  }
+
+  // 2. Hydration & Pacing Tips (especially for Christmas party / social events)
+  if (isHydrationOrDrinks) {
+    if (tone === "fun") {
+      addTip(
+        "early",
+        "💧 HYDRATION LEVEL 1",
+        "Start hydrating today! Championship-level Christmas party stamina is built on Monday–Wednesday water intake, not Friday at 4:45 PM.",
+      );
+      addTip(
+        "midweek",
+        "💧 HYDRATION CHECK",
+        "Mid-Week Hydration Audit: If your cab cupholder only has 3 coffees and 0 waters today, swap in an H2O immediately — Friday is getting close!",
+      );
+      addTip(
+        "tomorrow",
+        "⚡ T-MINUS 24H HYDRATION",
+        "Tomorrow is the big night! Load up on water and electrolytes today so you're operating at peak hydration by Friday evening.",
+      );
+      addTip(
+        "any",
+        "🥤 PACING GUIDELINE",
+        "Pro Tip from Veteran Party Survivors: The 1-for-1 water rule on Friday night is undefeated on Saturday morning.",
+      );
+    } else if (tone === "festive") {
+      addTip(
+        "early",
+        "💧 FESTIVE PREP",
+        "Countdown is on! Keep that water bottle topped off all week so you have full energy to celebrate with the whole crew on Friday!",
+      );
+      addTip(
+        "midweek",
+        "🎄 MID-WEEK BOOST",
+        "Halfway to the celebration! Stay hydrated on your routes and start getting ready for a well-earned night out with the team.",
+      );
+    } else {
+      addTip(
+        "any",
+        "💧 WELLNESS TIP",
+        "Stay well hydrated throughout the workweek leading up to the event — keep extra water on hand during routes and warehouse shifts.",
+      );
+    }
+  }
+
+  // 3. Attire / Christmas Sweater / Party Prep
+  if (isAttireOrSweater) {
+    addTip(
+      "early",
+      "🧥 OUTFIT RECON",
+      tone === "fun"
+        ? "Locate your party shirt or festive Christmas sweater now — waiting until 5:15 PM on Friday to discover it's in a storage tote is a rookie move."
+        : "Check your festive attire or party outfit early this week so everything is clean and ready for Friday evening.",
+    );
+  }
+
+  // 4. Food / Dinner / Appetite Strategy
+  if (isFoodOrDinner) {
+    addTip(
+      "midweek",
+      "🍽️ APPETITE STRATEGY",
+      tone === "fun"
+        ? "Strategic Meal Planning: Go easy on the gas-station roller-grill taquitos on Friday afternoon — save prime real estate for dinner!"
+        : "Big dinner ahead! Plan a lighter lunch on event day so you're ready to enjoy a great meal with the team.",
+    );
+    addTip(
+      "tomorrow",
+      "🥩 EVE OF THE FEAST",
+      "24 Hours Out: Hydrate, get a solid night's sleep, and bring your A-game appetite tomorrow evening.",
+    );
+  }
+
+  // 5. Raffle / Prizes / Crew Banter
+  if (isRaffleOrPrizes) {
+    addTip(
+      "midweek",
+      "🎟️ GOOD KARMA PROTOCOL",
+      tone === "fun"
+        ? "Raffle Luck Boost: Helping a teammate load a pallet or sweep a bay this week scientifically increases your raffle ticket odds by 14%."
+        : "Get ready for giveaways and recognition! Thank you to every driver and warehouse crew member for an incredible year.",
+    );
+  }
+
+  // 6. Safe Ride / Hotel / Logistics
+  if (isHotelOrRide) {
+    addTip(
+      "tomorrow",
+      "🏨 CHECK-IN & SAFE RIDES",
+      sub
+        ? `Final Logistics Check (${sub}): Confirm your room, designated driver, or ride home tonight so Friday is 100% stress-free.`
+        : "T-Minus 24 Hours: Confirm your hotel room, Uber app, or designated driver plan tonight — rule #1 is every teammate gets home safe!",
+    );
+  }
+
+  // 7. Audit / Operations Event fallback
+  if (isAuditOrOps && !isPartyOrSocial) {
+    addTip(
+      "early",
+      "📋 EARLY STAGE PREP",
+      "Walk your bay andstaging zones early this week — clearing small items now makes final prep effortless.",
+    );
+    addTip(
+      "midweek",
+      "✅ MID-WEEK CHECKLIST",
+      "Double-check labels, paperwork, and dock organization so there are zero last-minute surprises.",
+    );
+    addTip(
+      "tomorrow",
+      "🔍 T-MINUS 24 HOURS",
+      "Final walkthrough today: confirm all action items are staged, signed off, and ready for tomorrow morning.",
+    );
+  }
+
+  // 8. Event Day (Today!) Finale Tips
+  if (isPartyOrSocial) {
+    addTip(
+      "today",
+      "🎄 IT'S PARTY DAY!",
+      "Today is the day! Run your routes safely, wrap up clean, drink one more bottle of water before heading over, and let's celebrate!",
+    );
+    addTip(
+      "today",
+      "🕺 GAME TIME REMINDER",
+      "Final Pre-Party Checklist: Phone charged, water intake complete, routes wrapped up, and ready for a great night with the crew!",
+    );
+  } else {
+    addTip(
+      "today",
+      "🚀 EVENT DAY!",
+      `${title} is happening today! Thank you to the whole crew for the preparation and teamwork leading up to today.`,
+    );
+  }
+
+  // Deterministic rotation / shuffle when seed > 0 so "Regenerate" surfaces fresh order/variations
+  if (seed > 0 && pool.length > 2) {
+    const rotated = [...pool];
+    const offset = seed % rotated.length;
+    return [...rotated.slice(offset), ...rotated.slice(0, offset)];
+  }
+
+  return pool;
+}
+
+export function resolveActiveCountdownPrepTips(
+  storedTips: CountdownPrepTip[] | undefined,
+  fallbackOpts: {
+    title?: string;
+    description?: string;
+    subtitle?: string;
+    tone?: CountdownPrepTone;
+  },
+  daysRemaining: number,
+  isTodayOrNow: boolean,
+): {
+  activeTips: CountdownPrepTip[];
+  stageKey: CountdownPrepStage;
+  stageLabel: string;
+} {
+  const allTips =
+    Array.isArray(storedTips) && storedTips.length > 0
+      ? storedTips.filter((t) => t && typeof t.text === "string" && t.text.trim().length > 0)
+      : generateCountdownPrepTips(fallbackOpts);
+
+  let currentStage: CountdownPrepStage = "early";
+  let stageLabel = "EARLY WEEK PREP";
+
+  if (isTodayOrNow || daysRemaining <= 0) {
+    currentStage = "today";
+    stageLabel = "EVENT DAY PROTOCOL";
+  } else if (daysRemaining === 1) {
+    currentStage = "tomorrow";
+    stageLabel = "T-MINUS 24 HRS PREP";
+  } else if (daysRemaining <= 3) {
+    currentStage = "midweek";
+    stageLabel = `${daysRemaining} DAYS OUT • RAMP-UP`;
+  } else {
+    currentStage = "early";
+    stageLabel = `${daysRemaining} DAYS OUT • EARLY PREP`;
+  }
+
+  // Prioritize tips matching currentStage first, then "any", then remaining stages so rotation is always rich
+  const matchingStage = allTips.filter((t) => t.stage === currentStage);
+  const anyStage = allTips.filter((t) => t.stage === "any");
+  const otherStages = allTips.filter((t) => t.stage !== currentStage && t.stage !== "any");
+
+  const combined = [...matchingStage, ...anyStage];
+  const activeTips =
+    combined.length >= 2 ? combined : [...combined, ...otherStages];
+
+  return {
+    activeTips: activeTips.length > 0 ? activeTips : generateCountdownPrepTips(fallbackOpts),
+    stageKey: currentStage,
+    stageLabel,
+  };
 }
