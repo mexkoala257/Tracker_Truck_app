@@ -221,6 +221,24 @@ export default function TvDisplay() {
   const hotShotAlertTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dismissedSleepPreview, setDismissedSleepPreview] = useState<boolean>(false);
 
+  // Auto-reload TV kiosk cleanly whenever the VPS deploys a newer client build
+  const knownServerBuildIdRef = useRef<string | null>(null);
+  const buildReloadScheduledRef = useRef<boolean>(false);
+  const checkServerBuildId = useCallback((incomingBuildId: unknown) => {
+    if (typeof incomingBuildId !== "string" || !incomingBuildId) return;
+    if (!knownServerBuildIdRef.current) {
+      knownServerBuildIdRef.current = incomingBuildId;
+      return;
+    }
+    if (knownServerBuildIdRef.current !== incomingBuildId && !buildReloadScheduledRef.current) {
+      buildReloadScheduledRef.current = true;
+      const jitterMs = 600 + Math.floor(Math.random() * 2400);
+      setTimeout(() => {
+        window.location.reload();
+      }, jitterMs);
+    }
+  }, []);
+
   // 6-Digit On-Screen TV Pairing state (when unauthenticated)
   const [pairSession, setPairSession] = useState<{
     pairId: string;
@@ -332,7 +350,9 @@ export default function TvDisplay() {
         return;
       }
       if (stateRes.ok) {
-        setDisplayState(await stateRes.json());
+        const nextState = await stateRes.json();
+        checkServerBuildId(nextState?.serverBuildId);
+        setDisplayState(nextState);
       }
       if (vehRes.ok) {
         setVehicles(await vehRes.json());
@@ -387,6 +407,7 @@ export default function TvDisplay() {
   const handleRawWsEvent = useCallback(
     (msg: RawWsMessage) => {
       if (msg.type === "display_state_update" && msg.payload) {
+        checkServerBuildId(msg.payload?.serverBuildId);
         setDisplayState(msg.payload);
       } else if (msg.type === "display_message_toast" && msg.payload) {
         setToastMsg({
@@ -686,9 +707,16 @@ export default function TvDisplay() {
           uptimeSec: Math.round((Date.now() - mountTimeRef.current) / 1000),
         }),
       })
-        .then((res) => {
+        .then(async (res) => {
           if (res.status === 401) {
             refreshAuth();
+            return;
+          }
+          if (res.ok) {
+            const pingJson = await res.json().catch(() => null);
+            if (pingJson?.buildId) {
+              checkServerBuildId(pingJson.buildId);
+            }
           }
         })
         .catch(() => {});

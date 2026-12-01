@@ -1711,6 +1711,8 @@ export default function CustomScreenCanvas({
         const mins = Math.floor((clampedMs % 3_600_000) / 60_000);
         const secs = Math.floor((clampedMs % 60_000) / 1000);
 
+        const box = clampWidgetBox(w);
+        const isCompactTile = box.w <= 4 || box.h <= 2;
         const showPrepTips = cfg.showPrepTips !== false;
         const tipIntervalSec = Math.max(4, Number(cfg.tipIntervalSec || 8));
         const prepResolution = showPrepTips
@@ -1761,7 +1763,7 @@ export default function CustomScreenCanvas({
                     {prepResolution.stageLabel}
                   </span>
                 )}
-                {!isNaN(target.getTime()) && (
+                {!isNaN(target.getTime()) && !(isCompactTile && prepResolution) && (
                   <span
                     className="font-mono font-bold text-foreground bg-background border border-border rounded-sm shrink-0 uppercase"
                     style={{ fontSize: `calc(9.5 * var(--u))`, padding: `calc(2 * var(--u)) calc(7 * var(--u))` }}
@@ -1869,8 +1871,8 @@ export default function CustomScreenCanvas({
                   </div>
 
                   <p
-                    className="font-semibold text-foreground leading-snug my-auto line-clamp-3"
-                    style={{ fontSize: `calc(12.5 * var(--u))` }}
+                    className={`font-semibold text-foreground leading-snug my-auto ${isCompactTile ? "line-clamp-4" : "line-clamp-3"}`}
+                    style={{ fontSize: `calc(${isCompactTile ? 11 : 12.5} * var(--u))` }}
                   >
                     {currentTip.text}
                   </p>

@@ -767,6 +767,25 @@ export async function registerRoutes(app: Express): Promise<Server> {
     });
   };
 
+  // Compute a deterministic build ID from compiled dist/public/index.html so TV kiosks auto-reload when a new build deploys
+  const resolveServerBuildId = (): string => {
+    const candidates = [
+      path.resolve(process.cwd(), "dist", "public", "index.html"),
+      path.resolve(import.meta.dirname, "public", "index.html"),
+    ];
+    for (const candidate of candidates) {
+      try {
+        if (fs.existsSync(candidate)) {
+          const html = fs.readFileSync(candidate, "utf8");
+          const hash = crypto.createHash("sha256").update(html).digest("hex").slice(0, 12);
+          return `prod-${hash}`;
+        }
+      } catch {}
+    }
+    return `dev-${Date.now().toString(36)}`;
+  };
+  const SERVER_BUILD_ID = resolveServerBuildId();
+
   const buildClientDisplayState = async () => {
     const state = await getDisplayState();
     const displayUnits = await getEnrichedDisplayFleetSnapshot();
@@ -779,6 +798,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       displayUnits,
       pendingPairings: listPendingTvPairings(),
       connectedClients: wsClients.size,
+      serverBuildId: SERVER_BUILD_ID,
       serverTime: new Date().toISOString(),
     };
   };
@@ -2087,7 +2107,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
         }
 
-        res.json({ ok: true, serverTime: new Date().toISOString() });
+        res.json({ ok: true, buildId: SERVER_BUILD_ID, serverTime: new Date().toISOString() });
       } catch (error: any) {
         res.status(400).json({ ok: false, error: error.message });
       }
